@@ -132,6 +132,19 @@ export class ZanbugClient {
             this.teardown.push(
                 installGlobalHandlers({
                     capture: (err, extra) => this.capture(err, extra),
+                    resource: ({ tag, url, breaksPage }) => {
+                        const kind = tag === 'link' ? 'stylesheet' : tag;
+                        const message = `Failed to load ${breaksPage ? kind : tag}: ${url || '(no address)'}`;
+                        if (breaksPage) {
+                            // handled: nothing was thrown, and an ad blocker does this too.
+                            this.capture(
+                                { name: 'ResourceError', message },
+                                { handled: true, type: 'resource', context: { resource: { tag, url } } },
+                            );
+                        } else {
+                            this.addBreadcrumb({ type: 'resource', level: 'warning', message });
+                        }
+                    },
                     flush: () => this.flush(),
                 }),
             );

@@ -14,7 +14,8 @@ export type BreadcrumbType =
     | 'click'
     | 'http'
     | 'error'
-    | 'manual';
+    | 'manual'
+    | 'resource';
 
 export interface Breadcrumb {
     type: BreadcrumbType;
