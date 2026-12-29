@@ -130,7 +130,8 @@ export async function checkForUpdate(o: UpdateOptions = {}): Promise<UpdateCheck
         }
         const data = await getJson(host + '/api/ingest/latest', apiKey, o.timeoutMs ?? 8000);
         const latest = data && data.latest && typeof data.latest.js === 'string' ? data.latest.js.trim() : '';
-        if (!/^\d+\.\d+\.\d+/.test(latest)) {
+        // Strict X.Y.Z: the value ends up in package-manager arguments.
+        if (!/^\d{1,5}\.\d{1,5}\.\d{1,5}$/.test(latest)) {
             out.error = 'could not read the latest version from ' + host;
             return out;
         }
@@ -266,16 +267,31 @@ export async function updateSdk(o: UpdateOptions = {}): Promise<UpdateResult> {
         const args = installArgs(project.manager, specs);
         const bin = project.manager === 'none' ? 'npm' : project.manager;
         res.command = [bin, ...args].join(' ');
+        // Every argument must be a plain package spec / flag. Nothing from the
+        // server or package.json may carry shell metacharacters (Windows needs
+        // a shell to start the .cmd shims, see below).
+        const unsafe = args.find((a) => !/^[A-Za-z0-9@^._\/-]+$/.test(a));
+        if (unsafe !== undefined) {
+            res.message = 'refusing to run ' + bin + ': unexpected argument ' + JSON.stringify(unsafe);
+            return res;
+        }
         if (o.dryRun) {
             res.ok = true;
             res.message = '[dry-run] would run in ' + project.root + ': ' + res.command;
             return res;
         }
         o.log?.('$ ' + res.command + '   (in ' + project.root + ')');
-        const r = spawnSync(bin, args, {
+        // Windows: npm/yarn/pnpm are `.cmd` shims. Name the shim explicitly
+        // (no PATHEXT lookup of arbitrary files) — Node >= 18.20.2/20.12.2
+        // refuses to start .cmd/.bat without a shell (CVE-2024-27980), so the
+        // shell is used only for the shims, and only with the arguments
+        // validated above. bun ships a real bun.exe: no shell at all.
+        const win = process.platform === 'win32';
+        const winShim = win && bin !== 'bun';
+        const r = spawnSync(winShim ? bin + '.cmd' : bin, args, {
             cwd: project.root,
             stdio: o.log ? 'inherit' : 'pipe',
-            shell: process.platform === 'win32',
+            shell: winShim,
             timeout: o.timeoutMs && o.timeoutMs > 60000 ? o.timeoutMs : 10 * 60 * 1000,
             env: { ...process.env, CI: process.env.CI || '1' },
         });
